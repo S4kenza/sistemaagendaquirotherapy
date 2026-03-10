@@ -1,0 +1,90 @@
+openapi: 3.0.3
+info:
+  title: Agenda Final API
+  version: 1.0.0
+servers:
+  - url: http://localhost:4000
+paths:
+  /health:
+    get:
+      summary: Healthcheck
+      responses:
+        "200":
+          description: OK
+  /api/auth/register:
+    post:
+      summary: Register user
+      responses:
+        "201":
+          description: Created
+  /api/auth/login:
+    post:
+      summary: Login
+      responses:
+        "200":
+          description: OK
+  /api/auth/refresh:
+    post:
+      summary: Refresh tokens
+      responses:
+        "200":
+          description: OK
+  /api/auth/me:
+    get:
+      summary: Current user (requires access token)
+      responses:
+        "200":
+          description: OK
+  /api/slots/public:
+    get:
+      summary: List OPEN allowed slots
+      responses:
+        "200":
+          description: OK
+  /api/requests:
+    post:
+      summary: Create appointment request
+      responses:
+        "201":
+          description: Created
+  /api/requests/my:
+    get:
+      summary: My requests
+      responses:
+        "200":
+          description: OK
+  /api/requests/inbox:
+    get:
+      summary: Secretary inbox (PENDING)
+      responses:
+        "200":
+          description: OK
+  /api/requests/{id}/approve:
+    patch:
+      summary: Approve request + create Google event (if connected)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+  /api/google/connect:
+    get:
+      summary: Redirect to Google OAuth
+      responses:
+        "302":
+          description: Redirect
+  /api/google/oauth2callback:
+    get:
+      summary: OAuth callback (Google redirects here)
+      responses:
+        "200":
+          description: OK
+  /api/google/events:
+    get:
+      summary: List Google Calendar events (secretary)
+      responses:
+        "200":
+          description: OK

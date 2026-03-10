@@ -1,0 +1,276 @@
+// apps/backend/prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  SECRETARY
+  ADMIN
+
+  @@map("user_role")
+}
+
+enum SlotStatus {
+  OPEN
+  LOCKED
+  CANCELLED
+
+  @@map("slot_status")
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED_BY_USER
+
+  @@map("request_status")
+}
+
+enum TokenProvider {
+  GOOGLE
+
+  @@map("token_provider")
+}
+
+model User {
+  id           BigInt   @id @default(autoincrement())
+  email        String   @unique @db.Text
+  passwordHash String   @map("password_hash") @db.Text
+  role         UserRole @default(USER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  profile        UserProfile?
+  sessions       AuthSession[]
+  passwordResets PasswordReset[]
+
+  // Slots creados por SECRETARY/ADMIN
+  createdSlots AllowedSlot[] @relation("SlotCreatedBy")
+
+  // Requests creadas por USER
+  appointmentRequests AppointmentRequest[] @relation("RequestCreatedBy")
+
+  // Requests decididas por SECRETARY/ADMIN
+  decidedRequests AppointmentRequest[] @relation("RequestDecidedBy")
+
+  googleAccounts       GoogleAccount[]
+  appointmentAuditLogs AppointmentAuditLog[]
+
+  @@index([role], map: "idx_users_role")
+  @@map("users")
+}
+
+model UserProfile {
+  userId    BigInt    @id @map("user_id")
+  firstName String    @map("first_name") @db.Text
+  lastName  String    @map("last_name") @db.Text
+  idNumber  String?   @unique @map("id_number") @db.Text
+  phone     String?   @db.Text
+  address   String?   @db.Text
+  birthDate DateTime? @map("birth_date") @db.Date
+  notes     String?   @db.Text
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([lastName, firstName], map: "idx_profiles_name")
+  @@map("user_profiles")
+}
+
+model AuthSession {
+  id           BigInt    @id @default(autoincrement())
+  userId       BigInt    @map("user_id")
+  refreshToken String    @unique @map("refresh_token") @db.Text
+  userAgent    String?   @map("user_agent") @db.Text
+  ipAddress    String?   @map("ip_address") @db.Text
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_sessions_user")
+  @@index([expiresAt], map: "idx_sessions_expires")
+  @@map("auth_sessions")
+}
+
+model PasswordReset {
+  id        BigInt    @id @default(autoincrement())
+  userId    BigInt    @map("user_id")
+  tokenHash String    @unique @map("token_hash") @db.Text
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_reset_user")
+  @@map("password_resets")
+}
+
+model Service {
+  id          BigInt   @id @default(autoincrement())
+  name        String   @unique @db.Text
+  description String?  @db.Text
+  durationMin Int      @default(30) @map("duration_min")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  slots AllowedSlot[]
+
+  @@map("services")
+}
+
+model ScheduleRule {
+  id              BigInt   @id @default(autoincrement())
+  weekday         Int      @unique
+  isActive        Boolean  @default(false) @map("is_active")
+  startMinute     Int      @default(540) @map("start_minute")
+  endMinute       Int      @default(1020) @map("end_minute")
+  slotDurationMin Int      @default(30) @map("slot_duration_min")
+  timezone        String   @default("America/Guayaquil") @db.Text
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("schedule_rules")
+}
+
+model DayOff {
+  id        BigInt   @id @default(autoincrement())
+  date      DateTime @unique @db.Date
+  reason    String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("day_offs")
+}
+
+model AllowedSlot {
+  id           BigInt     @id @default(autoincrement())
+  createdById  BigInt     @map("created_by")
+  serviceId    BigInt?    @map("service_id")
+  startAt      DateTime   @map("start_at") @db.Timestamptz(6)
+  endAt        DateTime   @map("end_at") @db.Timestamptz(6)
+  timezone     String     @default("America/Guayaquil") @db.Text
+  status       SlotStatus @default(OPEN)
+  capacity     Int        @default(1)
+  publicNote   String?    @map("public_note") @db.Text
+  internalNote String?    @map("internal_note") @db.Text
+  isAutoGenerated Boolean @default(false) @map("is_auto_generated")
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime   @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  createdBy User                 @relation("SlotCreatedBy", fields: [createdById], references: [id])
+  service   Service?             @relation(fields: [serviceId], references: [id])
+  requests  AppointmentRequest[]
+
+  // Evita duplicados exactos (mismo rango y servicio)
+  @@unique([startAt, endAt, serviceId], map: "uq_slot_unique_time")
+  @@index([status, startAt], map: "idx_slots_status_time")
+  @@index([createdById], map: "idx_slots_created_by")
+  @@map("allowed_slots")
+}
+
+model AppointmentRequest {
+  id           BigInt        @id @default(autoincrement())
+  slotId       BigInt        @map("slot_id")
+  userId       BigInt        @map("user_id")
+  status       RequestStatus @default(PENDING)
+  reason       String        @db.Text
+  extraData    Json          @default("{}") @map("extra_data")
+  decidedById  BigInt?       @map("decided_by")
+  decidedAt    DateTime?     @map("decided_at") @db.Timestamptz(6)
+  decisionNote String?       @map("decision_note") @db.Text
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  slot      AllowedSlot @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  user      User        @relation("RequestCreatedBy", fields: [userId], references: [id], onDelete: Cascade)
+  decidedBy User?       @relation("RequestDecidedBy", fields: [decidedById], references: [id])
+
+  auditLogs   AppointmentAuditLog[]
+  eventMirror EventMirror?
+
+  @@index([userId, createdAt(sort: Desc)], map: "idx_requests_user")
+  @@index([status, createdAt(sort: Desc)], map: "idx_requests_status")
+  @@index([slotId], map: "idx_requests_slot")
+  @@map("appointment_requests")
+}
+
+model AppointmentAuditLog {
+  id          BigInt         @id @default(autoincrement())
+  requestId   BigInt         @map("request_id")
+  actorUserId BigInt?        @map("actor_user_id")
+  action      String         @db.Text
+  fromStatus  RequestStatus? @map("from_status")
+  toStatus    RequestStatus? @map("to_status")
+  metadata    Json           @default("{}")
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  request   AppointmentRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actorUser User?              @relation(fields: [actorUserId], references: [id])
+
+  @@index([requestId, createdAt(sort: Desc)], map: "idx_audit_request")
+  @@map("appointment_audit_log")
+}
+
+model GoogleAccount {
+  id          BigInt        @id @default(autoincrement())
+  userId      BigInt        @map("user_id")
+  provider    TokenProvider @default(GOOGLE)
+  googleEmail String?       @map("google_email") @db.Text
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokens       GoogleToken[]
+  eventMirrors EventMirror[]
+
+  @@unique([userId, provider], map: "uq_google_account_user")
+  @@map("google_accounts")
+}
+
+model GoogleToken {
+  id              BigInt    @id @default(autoincrement())
+  googleAccountId BigInt    @map("google_account_id")
+  accessToken     String    @map("access_token") @db.Text
+  refreshToken    String?   @map("refresh_token") @db.Text
+  scope           String?   @db.Text
+  tokenType       String?   @map("token_type") @db.Text
+  expiresAt       DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  googleAccount GoogleAccount @relation(fields: [googleAccountId], references: [id], onDelete: Cascade)
+
+  @@index([googleAccountId], map: "idx_google_tokens_account")
+  @@map("google_tokens")
+}
+
+model EventMirror {
+  id              BigInt   @id @default(autoincrement())
+  requestId       BigInt   @unique @map("request_id")
+  googleAccountId BigInt   @map("google_account_id")
+  calendarId      String   @map("calendar_id") @db.Text
+  googleEventId   String   @map("google_event_id") @db.Text
+  etag            String?  @db.Text
+  htmlLink        String?  @map("html_link") @db.Text
+  status          String?  @db.Text
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  request       AppointmentRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  googleAccount GoogleAccount      @relation(fields: [googleAccountId], references: [id], onDelete: Cascade)
+
+  @@index([googleEventId], map: "idx_event_mirror_google_event")
+  @@map("event_mirrors")
+}
